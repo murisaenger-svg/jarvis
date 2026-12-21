@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  :root{
+    --bg:#0a1620; --panel:#0f212e; --line:#1d3b4d; --text:#d8ecf5; --dim:#7f9fb0;
+    --accent:#3fd0ff; --ok:#4be3a0; --warn:#ffb454; --me:#16384c;
+    color-scheme: dark;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:flex;justify-content:center}
+  .app{width:100%;max-width:980px;height:100%;display:grid;grid-template-columns:270px 1fr;gap:0}
+  aside{background:var(--panel);border-right:1px solid var(--line);padding:20px 16px;overflow:auto}
+  main{display:flex;flex-direction:column;min-width:0}
+  h1{margin:0 0 2px;font-size:22px;letter-spacing:.04em}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:18px}
+  .orb{width:64px;height:64px;border-radius:50%;border:2px solid var(--accent);margin-bottom:14px;position:relative;box-shadow:0 0 18px #3fd0ff44}
+  .orb::after{content:"";position:absolute;inset:14px;border-radius:50%;background:var(--accent);opacity:.55;transition:transform .2s}
+  .orb.listening{border-color:var(--ok);box-shadow:0 0 26px #4be3a088}
+  .orb.listening::after{background:var(--ok);animation:pulse 1s infinite ease-in-out}
+  .orb.speaking::after{animation:pulse .5s infinite ease-in-out}
+  @keyframes pulse{50%{transform:scale(1.5)}}
+  @media (prefers-reduced-motion:reduce){.orb::after{animation:none!important}}
+  h2{font-size:13px;margin:20px 0 8px;color:var(--dim);font-weight:600}
+  .perm{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .perm span{font-size:13px}
+  .perm small{display:block;color:var(--dim);font-size:11px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:6px}
+  .dot.on{background:var(--ok)}
+  button,select,input,textarea{font:inherit;color:var(--text)}
+  button{background:#12394d;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button.primary{background:var(--accent);color:#04131b;border-color:var(--accent);font-weight:600}
+  button.rec{background:var(--ok);color:#04131b;border-color:var(--ok)}
+  input[type=password],input[type=text],select{width:100%;background:#0a1a25;border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+  label.row{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}
+  #log{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:10px}
+  .msg{max-width:82%;padding:10px 13px;border-radius:10px;white-space:pre-wrap;word-wrap:break-word}
+  .msg.bot{background:var(--panel);border:1px solid var(--line);align-self:flex-start}
+  .msg.me{background:var(--me);align-self:flex-end}
+  .msg.sys{align-self:center;color:var(--dim);font-size:12px;background:none}
+  form{display:flex;gap:8px;padding:14px;border-top:1px solid var(--line);background:var(--panel)}
+  form input{flex:1;background:#0a1a25;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .hint{color:var(--dim);font-size:11px;margin-top:6px}
+  @media(max-width:720px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{max-height:42vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+  <div id="orb" class="orb"></div>
+  <h1>JARVIS</h1>
+  <div class="sub">Seu assistente pessoal</div>
+
+  <h2>Permissões</h2>
+  <div class="perm"><span><i class="dot" id="d-mic"></i>Microfone<small>Para falar com o Jarvis</small></span><button data-perm="mic">Permitir</button></div>
+  <div class="perm"><span><i class="dot" id="d-pasta"></i>Pasta do PC<small>Listar, ler e salvar arquivos</small></span><button data-perm="pasta">Permitir</button></div>
+  <div class="perm"><span><i class="dot" id="d-clip"></i>Área de transferência<small>Ler e copiar texto</small></span><button data-perm="clip">Permitir</button></div>
+  <div class="perm"><span><i class="dot" id="d-tela"></i>Tela<small>Compartilhar a tela</small></span><button data-perm="tela">Permitir</button></div>
+  <div class="perm"><span><i class="dot" id="d-notif"></i>Notificações<small>Avisos e lembretes</small></span><button data-perm="notif">Permitir</button></div>
+  <div class="hint">O navegador pede sua confirmação em cada uma. Nada é acessado sem você aprovar.</div>
+
+  <h2>Voz</h2>
+  <label class="row"><input type="checkbox" id="falar" checked> Jarvis responde em voz alta</label>
+  <label class="row"><input type="checkbox" id="escutaCont"> Escuta contínua (diga "Jarvis")</label>
+  <select id="voz" aria-label="Voz"></select>
+
+  <h2>Inteligência</h2>
+  <select id="motor" aria-label="Motor de IA">
+    <option value="local">IA própria (local, Ollama)</option>
+    <option value="claude">Claude (API, opcional)</option>
+    <option value="basico">Só comandos básicos</option>
+  </select>
+  <div id="cfgLocal">
+    <label class="row" style="flex-direction:column;align-items:stretch">Modelo<input type="text" id="modelo" value="llama3.1:8b"></label>
+    <label class="row" style="flex-direction:column;align-items:stretch">Endereço do Ollama<input type="text" id="urlOllama" value="http://localhost:11434"></label>
+    <div class="hint">Roda 100% no seu PC, sem chave e sem custo. Precisa do Ollama instalado e aberto (ollama.com).</div>
+  </div>
+  <div id="cfgClaude" hidden>
+    <input type="password" id="apikey" placeholder="Chave da API Anthropic (sk-ant-...)" autocomplete="off">
+    <button id="salvarKey" style="margin-top:6px">Salvar chave</button>
+    <div class="hint">A chave fica salva apenas neste navegador.</div>
+  </div>
+</aside>
+
+<main>
+  <div id="log" aria-live="polite"></div>
+  <form id="f">
+    <button type="button" id="mic" title="Falar" aria-label="Falar">🎤</button>
+    <input id="txt" type="text" placeholder="Escreva ou fale com o Jarvis..." autocomplete="off">
+    <button class="primary" type="submit">Enviar</button>
+  </form>
+</main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const log = $("#log"), orb = $("#orb");
+let dirHandle = null, historico = [];
+const NOME = "Jarvis";
+
+/* ---------- Mensagens ---------- */
+function add(txt, tipo){
+  const d = document.createElement("div");
+  d.className = "msg " + tipo; d.textContent = txt;
+  log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+}
+
+/* ---------- Voz: saída ---------- */
+const synth = window.speechSynthesis;
+function carregarVozes(){
+  const sel = $("#voz"); sel.innerHTML = "";
+  const vs = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith("pt"));
+  (vs.length ? vs : synth.getVoices()).forEach(v => {
+    const o = document.createElement("option"); o.value = v.name; o.textContent = v.name + " (" + v.lang + ")"; sel.appendChild(o);
+  });
+}
+if (synth){ carregarVozes(); synth.onvoiceschanged = carregarVozes; }
+function falar(txt){
+  if (!synth || !$("#falar").checked) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(txt.replace(/[*_`#]/g,""));
+  const v = synth.getVoices().find(v => v.name === $("#voz").value);
+  if (v){ u.voice = v; u.lang = v.lang } else u.lang = "pt-BR";
+  u.onstart = () => orb.classList.add("speaking");
+  u.onend = u.onerror = () => orb.classList.remove("speaking");
+  synth.speak(u);
+}
+function responder(txt){ add(txt, "bot"); falar(txt); }
+
+/* ---------- Voz: entrada ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, escutando = false;
+function iniciarEscuta(){
+  if (!SR){ add("Este navegador não suporta reconhecimento de voz. Use o Chrome ou o Edge.", "sys"); return; }
+  if (escutando) return;
+  rec = new SR(); rec.lang = "pt-BR"; rec.interimResults = false; rec.continuous = $("#escutaCont").checked;
+  rec.onstart = () => { escutando = true; orb.classList.add("listening"); $("#mic").classList.add("rec"); };
+  rec.onend = () => {
+    escutando = false; orb.classList.remove("listening"); $("#mic").classList.remove("rec");
+    if ($("#escutaCont").checked) setTimeout(iniciarEscuta, 300);
+  };
+  rec.onerror = e => { if (e.error === "not-allowed") add("Microfone bloqueado. Libere a permissão no navegador.", "sys"); };
+  rec.onresult = e => {
+    let t = e.results[e.results.length - 1][0].transcript.trim();
+    if ($("#escutaCont").checked){
+      if (!/jarvis/i.test(t)) return;
+      t = t.replace(/jarvis[,]?\s*/i, "");
+      if (!t){ responder("Pois não?"); return; }
+    }
+    enviar(t);
+  };
+  rec.start();
+}
+function pararEscuta(){ if (rec) rec.stop(); }
+$("#mic").onclick = () => escutando ? ($("#escutaCont").checked = false, pararEscuta()) : iniciarEscuta();
+$("#escutaCont").onchange = e => e.target.checked ? iniciarEscuta() : pararEscuta();
+
+/* ---------- Permissões ---------- */
+const marcar = id => $("#d-" + id).classList.add("on");
+const permissoes = {
+  async mic(){
+    const s = await navigator.mediaDevices.getUserMedia({audio:true}); s.getTracks().forEach(t => t.stop()); marcar("mic");
+    responder("Microfone liberado.");
+  },
+  async pasta(){
+    if (!window.showDirectoryPicker) throw new Error("Seu navegador não permite acesso a pastas. Use Chrome ou Edge no computador.");
+    dirHandle = await window.showDirectoryPicker({mode:"readwrite"}); marcar("pasta");
+    responder("Acesso à pasta \"" + dirHandle.name + "\" liberado. Posso listar, ler e criar arquivos nela.");
+  },
+  async clip(){
+    await navigator.clipboard.readText(); marcar("clip"); responder("Área de transferência liberada.");
+  },
+  async tela(){
+    const s = await navigator.mediaDevices.getDisplayMedia({video:true}); s.getTracks().forEach(t => t.stop()); marcar("tela");
+    responder("Compartilhamento de tela liberado.");
+  },
+  async notif(){
+    const r = await Notification.requestPermission();
+    if (r !== "granted") throw new Error("Notificações negadas."); marcar("notif"); responder("Notificações liberadas.");
+  }
+};
+document.querySelectorAll("[data-perm]").forEach(b => b.onclick = async () => {
+  try { await permissoes[b.dataset.perm](); } catch(e){ add("Não foi possível: " + (e.message || e.name), "sys"); }
+});
+
+/* ---------- Ações no PC ---------- */
+async function acharArquivo(nome){
+  for await (const [n, h] of dirHandle.entries()){
+    if (h.kind === "file" && n.toLowerCase() === nome.toLowerCase()) return h;
+  }
+  return null;
+}
+const sitesRapidos = {youtube:"https://youtube.com", google:"https://google.com", gmail:"https://mail.google.com", whatsapp:"https://web.whatsapp.com", github:"https://github.com", netflix:"https://netflix.com", spotify:"https://open.spotify.com"};
+
+const FERRAMENTAS = {
+  async listar_arquivos(){
+    if (!dirHandle) return "Preciso de permissão para a pasta do PC. Clique em \"Permitir\" em Pasta do PC.";
+    const itens = []; for await (const [n, h] of dirHandle.entries()) itens.push((h.kind === "directory" ? "📁 " : "📄 ") + n);
+    return itens.length ? "Conteúdo de " + dirHandle.name + ":\n" + itens.join("\n") : "A pasta está vazia.";
+  },
+  async ler_arquivo({nome}){
+    if (!dirHandle) return "Preciso de permissão para a pasta do PC primeiro.";
+    const h = await acharArquivo(nome); if (!h) return "Não encontrei o arquivo \"" + nome + "\".";
+    const t = await (await h.getFile()).text(); return t.length > 4000 ? t.slice(0, 4000) + "\n[...cortado]" : t;
+  },
+  async salvar_arquivo({nome, conteudo}){
+    if (!dirHandle) return "Preciso de permissão para a pasta do PC primeiro.";
+    const h = await dirHandle.getFileHandle(nome, {create:true}); const w = await h.createWritable();
+    await w.write(conteudo); await w.close(); return "Arquivo \"" + nome + "\" salvo.";
+  },
+  async abrir_site({destino}){
+    const url = sitesRapidos[destino.toLowerCase()] || (/^https?:/.test(destino) ? destino : "https://" + destino);
+    window.open(url, "_blank"); return "Abrindo " + destino + ".";
+  },
+  async pesquisar({busca}){
+    window.open("https://www.google.com/search?q=" + encodeURIComponent(busca), "_blank"); return "Pesquisando por " + busca + ".";
+  },
+  async copiar({texto}){ await navigator.clipboard.writeText(texto); return "Copiado para a área de transferência."; },
+  async ler_area_transferencia(){ return "Área de transferência: " + await navigator.clipboard.readText(); },
+  async notificar({texto}){
+    if (Notification.permission !== "granted") return "Permissão de notificações não concedida.";
+    new Notification(NOME, {body: texto}); return "Notificação enviada.";
+  },
+  async hora(){ return "Agora são " + new Date().toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"}) + "."; },
+  async data(){ return "Hoje é " + new Date().toLocaleDateString("pt-BR", {weekday:"long", day:"numeric", month:"long", year:"numeric"}) + "."; }
+};
+
+/* ---------- Modo básico (sem chave) ---------- */
+async function modoBasico(t){
+  const l = t.toLowerCase();
+  let m;
+  if (/\b(que horas|hora)\b/.test(l)) return FERRAMENTAS.hora();
+  if (/\b(data|dia é hoje|que dia)\b/.test(l)) return FERRAMENTAS.data();
+  if (/(listar|liste|mostre).*(arquivos|pasta)/.test(l)) return FERRAMENTAS.listar_arquivos();
+  if ((m = l.match(/(?:ler|leia|abrir o arquivo)\s+(?:o arquivo\s+)?(\S+\.\w+)/))) return FERRAMENTAS.ler_arquivo({nome:m[1]});
+  if ((m = l.match(/(?:abrir|abra|abre)\s+(?:o\s+)?(.+)/))) return FERRAMENTAS.abrir_site({destino:m[1].trim()});
+  if ((m = l.match(/(?:pesquis[ae]r?|procure|busque)\s+(?:por\s+)?(.+)/))) return FERRAMENTAS.pesquisar({busca:m[1]});
+  if (/^(oi|olá|ola|e aí|bom dia|boa tarde|boa noite)/.test(l)) return "Olá! Como posso ajudar?";
+  if (/quem é você|seu nome/.test(l)) return "Eu sou o Jarvis, seu assistente. Para conversar livremente, adicione sua chave da API no painel ao lado.";
+  return "Entendi só comandos básicos: hora, data, listar arquivos, ler arquivo, abrir site e pesquisar. Para conversar sobre qualquer assunto, adicione sua chave da API.";
+}
+
+/* ---------- Modo inteligente (Claude) ---------- */
+const TOOLS_API = [
+  {name:"listar_arquivos", description:"Lista os arquivos da pasta do PC que o usuário liberou.", input_schema:{type:"object", properties:{}}},
+  {name:"ler_arquivo", description:"Lê um arquivo de texto da pasta liberada.", input_schema:{type:"object", properties:{nome:{type:"string"}}, required:["nome"]}},
+  {name:"salvar_arquivo", description:"Cria ou sobrescreve um arquivo de texto na pasta liberada.", input_schema:{type:"object", properties:{nome:{type:"string"}, conteudo:{type:"string"}}, required:["nome","conteudo"]}},
+  {name:"abrir_site", description:"Abre um site em nova aba (youtube, google, gmail, whatsapp, github, netflix, spotify ou uma URL).", input_schema:{type:"object", properties:{destino:{type:"string"}}, required:["destino"]}},
+  {name:"pesquisar", description:"Pesquisa no Google em nova aba.", input_schema:{type:"object", properties:{busca:{type:"string"}}, required:["busca"]}},
+  {name:"copiar", description:"Copia texto para a área de transferência.", input_schema:{type:"object", properties:{texto:{type:"string"}}, required:["texto"]}},
+  {name:"ler_area_transferencia", description:"Lê o texto da área de transferência.", input_schema:{type:"object", properties:{}}},
+  {name:"notificar", description:"Mostra uma notificação no desktop.", input_schema:{type:"object", properties:{texto:{type:"string"}}, required:["texto"]}},
+  {name:"hora", description:"Retorna a hora atual.", input_schema:{type:"object", properties:{}}},
+  {name:"data", description:"Retorna a data atual.", input_schema:{type:"object", properties:{}}}
+];
+const SISTEMA = "Você é o Jarvis, um assistente pessoal em português do Brasil, inspirado no assistente do Tony Stark: educado, eficiente e com leve humor. Suas respostas serão lidas em voz alta, então seja breve e natural, sem markdown. Use as ferramentas quando o usuário pedir ações no computador. Se a ferramenta disser que falta permissão, oriente o usuário a clicar em Permitir no painel.";
+
+async function modoInteligente(t, key){
+  historico.push({role:"user", content:t});
+  for (let i = 0; i < 6; i++){
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST",
+      headers:{"content-type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+      body: JSON.stringify({model:"claude-sonnet-4-6", max_tokens:1000, system:SISTEMA, tools:TOOLS_API, messages:historico.slice(-20)})
+    });
+    if (!r.ok) throw new Error("Erro da API (" + r.status + "). Verifique sua chave.");
+    const d = await r.json();
+    historico.push({role:"assistant", content:d.content});
+    const usos = d.content.filter(c => c.type === "tool_use");
+    if (!usos.length) return d.content.filter(c => c.type === "text").map(c => c.text).join(" ");
+    const resultados = [];
+    for (const u of usos){
+      let out; try { out = await FERRAMENTAS[u.name](u.input || {}); } catch(e){ out = "Erro: " + e.message; }
+      resultados.push({type:"tool_result", tool_use_id:u.id, content:String(out)});
+    }
+    historico.push({role:"user", content:resultados});
+  }
+  return "Não consegui concluir o pedido.";
+}
+
+/* ---------- Modo local (IA própria via Ollama) ---------- */
+async function modoLocal(t){
+  historico.push({role:"user", content:t});
+  const base = ($("#urlOllama").value || "http://localhost:11434").replace(/\/$/, "");
+  const modelo = $("#modelo").value.trim();
+  const tools = TOOLS_API.map(x => ({type:"function", function:{name:x.name, description:x.description, parameters:x.input_schema}}));
+  for (let i = 0; i < 6; i++){
+    let r;
+    try {
+      r = await fetch(base + "/api/chat", {
+        method:"POST", headers:{"content-type":"application/json"},
+        body: JSON.stringify({model:modelo, stream:false, tools, messages:[{role:"system", content:SISTEMA}, ...historico.slice(-20)]})
+      });
+    } catch(e){ throw new Error("Não consegui falar com o Ollama. Ele está aberto? Confira também a permissão OLLAMA_ORIGINS."); }
+    if (!r.ok) throw new Error("O Ollama retornou erro " + r.status + ". O modelo \"" + modelo + "\" já foi baixado?");
+    const m = (await r.json()).message;
+    historico.push(m);
+    if (!m.tool_calls || !m.tool_calls.length) return m.content;
+    for (const c of m.tool_calls){
+      let out; try { out = await FERRAMENTAS[c.function.name](c.function.arguments || {}); } catch(e){ out = "Erro: " + e.message; }
+      historico.push({role:"tool", content:String(out)});
+    }
+  }
+  return "Não consegui concluir o pedido.";
+}
+
+const motorSel = $("#motor");
+motorSel.value = localStorage.getItem("jarvis_motor") || "local";
+function atualizaMotor(){
+  $("#cfgLocal").hidden = motorSel.value !== "local";
+  $("#cfgClaude").hidden = motorSel.value !== "claude";
+  localStorage.setItem("jarvis_motor", motorSel.value); historico = [];
+}
+motorSel.onchange = atualizaMotor; atualizaMotor();
+
+/* ---------- Envio ---------- */
+async function enviar(t){
+  if (!t) return;
+  add(t, "me");
+  const key = localStorage.getItem("jarvis_key");
+  const espera = add("…", "bot");
+  try {
+    const motor = motorSel.value;
+    const resp = motor === "local" ? await modoLocal(t)
+      : (motor === "claude" && key) ? await modoInteligente(t, key)
+      : await modoBasico(t);
+    espera.remove(); responder(resp);
+  } catch(e){ espera.remove(); add(e.message, "sys"); }
+}
+$("#f").onsubmit = e => { e.preventDefault(); const t = $("#txt").value.trim(); $("#txt").value = ""; enviar(t); };
+
+$("#salvarKey").onclick = () => {
+  const k = $("#apikey").value.trim();
+  if (k){ localStorage.setItem("jarvis_key", k); $("#apikey").value = ""; historico = []; responder("Chave salva. Agora posso conversar sobre qualquer assunto."); }
+};
+if (localStorage.getItem("jarvis_key")) $("#apikey").placeholder = "Chave salva ✓ (cole outra para trocar)";
+
+add("Jarvis online. Escreva ou clique no microfone para falar.", "bot");
+</script>
+</body>
+</html>
